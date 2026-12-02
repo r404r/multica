@@ -57,6 +57,7 @@ func TestTOTPSetupInit_RequiresAuth(t *testing.T) {
 		t.Errorf("expected 401, got %d", w.Code)
 	}
 }
+
 // TestTOTPSetupVerify_RequiresAuth verifies that setup-verify also requires auth.
 func TestTOTPSetupVerify_RequiresAuth(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"code": "123456"})
@@ -292,8 +293,8 @@ func TestTOTPStatus_AlwaysReturnsConfiguredTrue(t *testing.T) {
 
 // TestTOTPRoutes_RequireHumanActorWired pins the security contract that
 // account-level TOTP endpoints (personal setup/verify/disable + admin
-// reset) must never be reachable with a machine credential (mat_ task
-// token or mcn_ cloud-node PAT). If a future change removes the
+// reset) must never be reachable with a machine credential (an mat_
+// task token). If a future change removes the
 // r.Use(RequireHumanActor) / chained .With(RequireHumanActor, ...) wiring
 // in router.go this test fails, even if every per-handler test still
 // passes — because the per-handler tests bypass the route group entirely.
