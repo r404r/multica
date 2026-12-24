@@ -149,6 +149,22 @@ func TestManualRestartNotAdvertisedForDesktopOrStaleHandoff(t *testing.T) {
 	}
 }
 
+func TestManualRestartNotAdvertisedForSupervisorManaged(t *testing.T) {
+	d, _ := newSelfReloadTestDaemon(t, "v1")
+	d.client = NewClient("http://localhost")
+	d.cfg.SupervisorManaged = true
+	d.EnableManualRestart(func(context.Context, string) error { return nil }, nil)
+	if d.client.heartbeatInstance() != nil || d.restartInstance() != nil || d.restartPreflight != nil {
+		t.Fatal("supervisor-managed daemon advertised manual restart")
+	}
+	// A restart request still reaching it is ignored, so the daemon keeps running.
+	d.ready.Store(true)
+	d.handleRestart(uuid.NewString(), protocol.PendingRestart{ID: strings.Repeat("1", 32)})
+	if d.RestartBinary() != "" || d.RestartHandoff() != nil {
+		t.Fatal("supervisor-managed daemon scheduled a manual restart")
+	}
+}
+
 func TestRestartRereadsLocalOverrideAndSurfacesFallback(t *testing.T) {
 	redirectTestHome(t, t.TempDir())
 	stubAgentProbe(t, map[string]AgentEntry{})

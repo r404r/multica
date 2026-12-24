@@ -26,8 +26,10 @@ type RestartHandoff struct {
 
 // EnableManualRestart is called only by the CLI foreground entrypoint.
 // preflight re-resolves the original flags, environment and on-disk login.
+// A supervisor-managed daemon never offers it: the handoff would be refused
+// only after the daemon had already shut down.
 func (d *Daemon) EnableManualRestart(preflight func(context.Context, string) error, previous *RestartHandoff) {
-	if d.cfg.LaunchedBy != "" && d.cfg.LaunchedBy != "cli" {
+	if (d.cfg.LaunchedBy != "" && d.cfg.LaunchedBy != "cli") || d.cfg.SupervisorManaged {
 		return
 	}
 	d.bootID = strings.ReplaceAll(uuid.NewString(), "-", "")
