@@ -739,6 +739,13 @@ UPDATE "user" SET
     starter_content_state = NULL,
     whats_new_seen_version = NULL,
     layout_tour_seen_at = NULL,
+    -- dev/main: columns of the retired TOTP sign-in (migrations 175, 551) can
+    -- still hold a sealed secret, which is personal data.
+    totp_secret_encrypted = NULL,
+    totp_enabled_at = NULL,
+    totp_last_used_step = NULL,
+    totp_failed_attempts = 0,
+    totp_locked_until = NULL,
     github_user_id = NULL,
     github_login = NULL,
     git_name = NULL,
