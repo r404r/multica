@@ -63,6 +63,12 @@ type AppConfig struct {
 	// so the app shows no Browse entry and makes no store requests.
 	ThemeStoreEnabled bool `json:"theme_store_enabled,omitempty"`
 
+	// PasskeySignInAvailable tells the sign-in page that POST /auth/passkey/*
+	// works here, so it can offer signing in with a passkey. Omitted when the
+	// server cannot use passkeys, and by older servers, so the page offers
+	// nothing.
+	PasskeySignInAvailable bool `json:"passkey_sign_in_available,omitempty"`
+
 	// PostHog public config for the frontend. The key is the same Project
 	// API Key the backend uses; returning it here (instead of baking it
 	// into the frontend bundle via NEXT_PUBLIC_*) means self-hosted
@@ -71,19 +77,6 @@ type AppConfig struct {
 	PosthogKey           string `json:"posthog_key"`
 	PosthogHost          string `json:"posthog_host"`
 	AnalyticsEnvironment string `json:"analytics_environment"`
-
-	// EmailConfigured reports whether the server has an outbound email
-	// transport configured (SMTP_HOST or RESEND_API_KEY). The frontend
-	// Notifications settings page uses this to decide whether to render
-	// the email toggle or an "Unavailable" hint.
-	EmailConfigured bool `json:"email_configured,omitempty"`
-
-	// TOTPSupported reports whether the server has MULTICA_USER_TOTP_KEY
-	// configured (the base64 32-byte secretbox key for at-rest TOTP secret
-	// encryption). When false, the frontend Security tab renders an
-	// "Unavailable" hint and the login form never offers the authenticator
-	// option; the backend rejects setup/login-totp with 503.
-	TOTPSupported bool `json:"totp_supported,omitempty"`
 
 	// FeatureFlags exposes only frontend-safe boolean decisions. Do not dump
 	// raw rules here: /api/config is public and may be called anonymously.
@@ -150,6 +143,12 @@ type AppConfig struct {
 	// which is continuously deployed so its users can't act on the version —
 	// and empty for dev builds that aren't stamped via -X main.version.
 	ServerVersion string `json:"server_version,omitempty"`
+
+	// EmailConfigured reports whether the server has an outbound email
+	// transport configured (SMTP_HOST or RESEND_API_KEY). The frontend
+	// Notifications settings page uses this to decide whether to render
+	// the email toggle or an "Unavailable" hint.
+	EmailConfigured bool `json:"email_configured,omitempty"`
 }
 
 // GetConfig is mounted on the public (unauthenticated) route group because
@@ -186,6 +185,7 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	config.DaemonSetupTarget = "self_host"
 	config.VCSIntegrationAvailable = h.cfg.VCSIntegrationEnabled
 	config.ThemeStoreEnabled = h.ThemeStore != nil
+	config.PasskeySignInAvailable = h.Passkeys != nil
 	config.FeatureFlags = featureflags.EvaluateFrontendPublicFlags(r.Context(), h.FeatureFlags)
 	config.FeatureFlags[WorkspaceGuestsConfigKey] = h.guestsReleased(r.Context())
 	config.FeatureFlags[SkillMemberAccessConfigKey] = h.skillAccessReleased(r.Context())
@@ -197,13 +197,6 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	} else {
 		config.DaemonSetupTarget = "cloud"
 	}
-
-	// Reflect whether TOTPService actually initialized — not just env presence.
-	// If MULTICA_USER_TOTP_KEY is set but malformed (e.g. wrong length),
-	// NewTOTPService fails at boot, h.TOTPService stays nil, and every TOTP
-	// endpoint would return 503. Advertising support based on env alone
-	// would make the UI offer setup that always fails.
-	config.TOTPSupported = h.TOTPService != nil
 
 	// Re-read from env on every request so operators can rotate keys via
 	// secret refresh without a server restart.

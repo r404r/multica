@@ -10,7 +10,6 @@ import {
 } from "@multica/core/feature-flags";
 import { renderWithI18n } from "../../test/i18n";
 import { ScrollRestorationProvider } from "../../platform";
-import { registerSecretScanningExtension } from "../../extensions";
 
 // This file tests the settings SHELL — the chrome around the tabs — so every
 // tab panel is stubbed out. Their contents have their own test files. Profile
@@ -55,7 +54,6 @@ vi.mock("./workspace-tab", stub("WorkspaceTab"));
 vi.mock("./members-tab", stub("MembersTab"));
 vi.mock("./code-tab", stub("CodeTab"));
 vi.mock("./notifications-tab", stub("NotificationsTab"));
-vi.mock("./security-tab", stub("SecurityTab"));
 vi.mock("./taxonomy-tab", stub("TaxonomyTab"));
 vi.mock("../../workflows/workflows-tab", stub("WorkflowsTab"));
 vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
@@ -70,10 +68,13 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
   useQuery: () => ({ data: undefined }),
 }));
 
+const refetchRole = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const shell = vi.hoisted(() => ({
   appsAvailable: false,
   role: "owner" as "owner" | "admin" | "member" | "guest" | null,
   roleLoading: false,
+  roleError: false,
+  roleFetching: false,
   v1Enabled: false,
 }));
 vi.mock("../../common/use-composio-available", () => ({
@@ -92,7 +93,13 @@ vi.mock("@multica/core/workspace/avatar-url", () => ({
   resolvePublicFileUrl: (url: string | null | undefined) => url ?? null,
 }));
 vi.mock("@multica/core/permissions", () => ({
-  useCurrentMember: () => ({ role: shell.role, isLoading: shell.roleLoading }),
+  useCurrentMember: () => ({
+    role: shell.role,
+    isLoading: shell.roleLoading,
+    isError: shell.roleError,
+    isFetching: shell.roleFetching,
+    refetch: refetchRole,
+  }),
 }));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "user-1", name: "Ada Lovelace", avatar_url: null } };
@@ -147,6 +154,9 @@ beforeEach(() => {
   shell.appsAvailable = false;
   shell.role = "owner";
   shell.roleLoading = false;
+  shell.roleError = false;
+  shell.roleFetching = false;
+  refetchRole.mockClear();
   shell.v1Enabled = false;
   tabs.channelDetail = false;
   configStore.getState().setFeatureFlags({});
@@ -395,6 +405,34 @@ describe("SettingsPage workspace subscription feature flag", () => {
     rerender(<SettingsPage />);
     expect(screen.queryByText("BillingTab")).not.toBeInTheDocument();
   });
+
+  it("shows a retryable load error instead of mounting workspace tabs when the initial member read fails", async () => {
+    navigationState.search = "tab=members";
+    shell.role = null;
+    shell.roleLoading = false;
+    shell.roleError = true;
+
+    renderWithI18n(<SettingsPage />);
+
+    expect(screen.queryByText("MembersTab")).not.toBeInTheDocument();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't load members.");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(refetchRole).toHaveBeenCalledTimes(1);
+    await screen.findByRole("button", { name: "Retry" });
+  });
+
+  it("keeps TaxonomyTab mounted when the initial member read fails", () => {
+    navigationState.search = "tab=taxonomy";
+    shell.role = null;
+    shell.roleLoading = false;
+    shell.roleError = true;
+
+    renderWithI18n(<SettingsPage />);
+
+    expect(screen.getByText("TaxonomyTab")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("SettingsPage information architecture", () => {
@@ -616,7 +654,7 @@ describe("SettingsPage search", () => {
   });
 });
 
-describe("SettingsPage search for the browser notifications row", () => {
+describe("SettingsPage search for platform-specific preferences", () => {
   // The row only renders on web with the Notification API, so search must
   // follow the same rule or a result opens the page and finds nothing.
   class FakeNotification {
@@ -632,6 +670,20 @@ describe("SettingsPage search for the browser notifications row", () => {
       target: { value },
     });
   }
+
+  it("links desktop searches for the new-tab target to its preference", () => {
+    vi.stubGlobal("desktopAPI", { pickDirectory: vi.fn() });
+    renderWithI18n(<SettingsPage />);
+    search("new tab");
+    fireEvent.click(screen.getByRole("option", { name: /New tabs open/ }));
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=preferences&section=new-tab");
+  });
+
+  it("does not offer the desktop new-tab preference on web", () => {
+    renderWithI18n(<SettingsPage />);
+    search("new tab");
+    expect(screen.queryByRole("option", { name: /New tabs open/ })).toBeNull();
+  });
 
   it("offers it on web when the Notification API exists", () => {
     vi.stubGlobal("Notification", FakeNotification);
@@ -656,13 +708,13 @@ describe("SettingsPage search for the browser notifications row", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("leaves it out where the Notification API is missing", () => {
+  it("offers browser setup guidance even when the Notification API is missing", () => {
     vi.stubGlobal("Notification", undefined);
     renderWithI18n(<SettingsPage />);
     search("browser");
     expect(
       screen.queryByRole("option", { name: /Browser notifications/ }),
-    ).not.toBeInTheDocument();
+    ).toBeInTheDocument();
   });
 
   it("keeps the other notification results on desktop", () => {
@@ -733,41 +785,5 @@ describe("SettingsPage under multica_v1", () => {
 
     expect(container.querySelector("[data-slot='list-column']")).not.toBeNull();
     expect(container.querySelectorAll("[data-slot='space-panel-resize']")).toHaveLength(1);
-  });
-});
-
-describe("SettingsPage account security (two-factor)", () => {
-  afterEach(() => {
-    registerSecretScanningExtension(null);
-  });
-
-  it("lists account security under Personal and mounts it", () => {
-    navigationState.search = "tab=account-security";
-    renderWithI18n(<SettingsPage />);
-    const personal = within(nav()).getByRole("region", { name: "Personal" });
-    expect(within(personal).getByRole("link", { name: "Security" })).toBeInTheDocument();
-    expect(screen.getByText("SecurityTab")).toBeInTheDocument();
-  });
-
-  // The secret scanning page (packages/ee) owns the "security" tab value; the
-  // two pages must not share it.
-  it("keeps tab=security for the secret scanning page", () => {
-    registerSecretScanningExtension({
-      settings: {
-        value: "security",
-        icon: () => null,
-        useLabel: () => "Secret scanning",
-        Content: () => <div>SecretScanningContent</div>,
-      },
-      CommentNotice: () => null,
-      CommentBadge: () => null,
-      Host: () => null,
-    });
-    navigationState.search = "tab=security";
-    renderWithI18n(<SettingsPage />);
-    expect(screen.getByText("SecretScanningContent")).toBeInTheDocument();
-    expect(screen.queryByText("SecurityTab")).not.toBeInTheDocument();
-    const personal = within(nav()).getByRole("region", { name: "Personal" });
-    expect(within(personal).getByRole("link", { name: "Security" })).toBeInTheDocument();
   });
 });

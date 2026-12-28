@@ -99,6 +99,12 @@ export interface User {
    */
   whats_new_seen_version?: string | null;
   /**
+   * When the tour of the new layout was first shown, or made unnecessary by
+   * onboarding. null = still due; undefined = the server cannot track it, so
+   * the client must never start the tour (it would come back every time).
+   */
+  layout_tour_seen_at?: string | null;
+  /**
    * "Star us on GitHub" prompt bookkeeping. An undefined count means the
    * server predates it, so the client must never show the prompt.
    */
@@ -107,12 +113,6 @@ export interface User {
   star_prompt_starred_at?: string | null;
   created_at: string;
   updated_at: string;
-  /**
-   * True when the user has a verified TOTP secret (totp_enabled_at IS NOT NULL
-   * on the server). Optional so that older server versions that don't return
-   * the field don't break the schema — treat undefined as false.
-   */
-  totp_enabled?: boolean;
 }
 
 export interface MemberWithUser {
@@ -124,12 +124,6 @@ export interface MemberWithUser {
   name: string;
   email: string;
   avatar_url: string | null;
-  /**
-   * True when the member's user account has a verified TOTP secret.
-   * Optional for backward compat — older server builds that don't return
-   * this field default to false (no TOTP reset action shown).
-   */
-  totp_enabled?: boolean;
   /** The projects a guest can access. Absent for every other role. */
   project_ids?: string[];
 }

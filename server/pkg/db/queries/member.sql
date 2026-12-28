@@ -106,8 +106,7 @@ WHERE multica_user_id = @user_id AND workspace_id = @workspace_id;
 
 -- name: ListMembersWithUser :many
 SELECT m.id, m.workspace_id, m.user_id, m.role, m.created_at,
-       u.name as user_name, u.email as user_email, u.avatar_url as user_avatar_url,
-       (u.totp_enabled_at IS NOT NULL)::boolean AS user_totp_enabled
+       u.name as user_name, u.email as user_email, u.avatar_url as user_avatar_url
 FROM member m
 JOIN "user" u ON u.id = m.user_id
 WHERE m.workspace_id = $1

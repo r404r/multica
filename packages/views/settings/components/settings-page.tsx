@@ -22,7 +22,6 @@ import { MembersTab } from "./members-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
 import { NotificationsTab } from "./notifications-tab";
-import { SecurityTab } from "./security-tab";
 import { TaxonomyTab } from "./taxonomy-tab";
 import { WorkflowsTab } from "../../workflows/workflows-tab";
 import { QuickActionsTab } from "./quick-actions-tab";
@@ -34,6 +33,8 @@ import { BillingTab } from "./billing-tab";
 import {
   SETTINGS_ANCHOR_ATTR,
   SettingsHeaderContext,
+  SettingsLoadError,
+  SettingsTab,
   type SettingsHeaderSlots,
 } from "./settings-layout";
 import { searchSettings } from "./settings-search";
@@ -89,8 +90,6 @@ function renderTabContent(
       return <AppearanceTab />;
     case "notifications":
       return <NotificationsTab />;
-    case "account-security":
-      return <SecurityTab />;
     case "shortcuts":
       return <KeyboardShortcutsTab />;
     case "access":
@@ -132,7 +131,14 @@ export function SettingsPage({
 }: SettingsPageProps = {}) {
   const { t } = useT("settings");
   const workspace = useCurrentWorkspace();
-  const { role, isLoading: roleLoading } = useCurrentMember(workspace?.id ?? "");
+  const {
+    role,
+    isLoading: roleLoading,
+    isError: roleLoadError = false,
+    isFetching: roleFetching = false,
+    refetch: refetchRole,
+  } = useCurrentMember(workspace?.id ?? "");
+  const [roleRetrying, setRoleRetrying] = useState(false);
   const isMember = role === "member";
   const isGuest = role === "guest";
   const navigation = useNavigation();
@@ -252,7 +258,7 @@ export function SettingsPage({
           data-active={isActive ? "true" : "false"}
           aria-current={isActive ? "page" : undefined}
           className={cn(
-            "flex min-h-7 items-center gap-2.5 rounded-nav-item px-2.5 py-1 text-label transition-[background-color,color,box-shadow] duration-150 ease-ui-out outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+            "flex min-h-7 items-center gap-2 rounded-nav-item px-2.5 py-1 text-label transition-[background-color,color,box-shadow] duration-150 ease-ui-out outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
             isActive
               ? "bg-surface font-medium text-foreground shadow-surface ring-1 ring-surface-border"
               : "text-nav-item hover:bg-nav-item-hover hover:text-nav-item-hover-foreground",
@@ -439,12 +445,12 @@ export function SettingsPage({
                     <section
                       key={id}
                       aria-labelledby={id}
-                      className={cn(subgroupIndex > 0 && "mt-3.5")}
+                      className={cn(subgroupIndex > 0 && "mt-3")}
                     >
                       <div
                         className={cn(
                           "mb-1 flex h-5 min-w-0 items-center px-2.5",
-                          isWorkspaceHead ? "gap-2.5" : "gap-1.5",
+                          isWorkspaceHead ? "gap-2" : "gap-1.5",
                         )}
                       >
                         {isWorkspaceHead ? (
@@ -547,9 +553,24 @@ export function SettingsPage({
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]"
           >
             <div className="mx-auto w-full max-w-(--settings-column) px-4 pb-12 pt-3 sm:px-6 md:px-10 md:pb-14 md:pt-4">
-              {roleLoading && active.scopeKey === "workspace"
-                ? null
-                : renderTabContent(active.value, extraDeviceTabs)}
+              {active.scopeKey === "workspace" &&
+              active.value !== "taxonomy" &&
+              (roleLoadError || roleRetrying) ? (
+                <SettingsTab title={active.label} scope="workspace">
+                  <SettingsLoadError
+                    message={t(($) => $.members.members_load_failed)}
+                    retryLabel={t(($) => $.members.retry)}
+                    retrying={roleFetching || roleRetrying}
+                    onRetry={() => {
+                      if (!refetchRole) return;
+                      setRoleRetrying(true);
+                      void refetchRole().finally(() => setRoleRetrying(false));
+                    }}
+                  />
+                </SettingsTab>
+              ) : roleLoading && active.scopeKey === "workspace" ? null : (
+                renderTabContent(active.value, extraDeviceTabs)
+              )}
             </div>
           </div>
         </SettingsHeaderContext.Provider>
