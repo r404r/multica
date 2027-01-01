@@ -150,6 +150,8 @@ func actionVerb(notifType string) string {
 		return "Two-step verification needed"
 	case "run_verification_expired":
 		return "Run cancelled: not verified in time"
+	case "instruction_change_requested":
+		return "Confirm new instructions"
 	case "app_action_result":
 		return "App action result"
 	case "project_owner_joined":
